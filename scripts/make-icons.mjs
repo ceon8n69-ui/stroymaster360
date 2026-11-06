@@ -1,0 +1,3 @@
+import sharp from 'sharp';
+const svg=(pad=0)=>`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4660F"/><stop offset="1" stop-color="#F9A24A"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><g transform="translate(512 512) scale(${1-pad}) translate(-512 -512)"><circle cx="512" cy="512" r="300" fill="#fff" opacity=".42"/><path d="M512 212V512L300 724A300 300 0 0 1 512 212Z" fill="#fff"/></g></svg>`;
+for(const[n,s] of[['icon-192',192],['icon-512',512],['apple-touch-icon',180]]) await sharp(Buffer.from(svg(.08))).resize(s,s).png().toFile(`public/icons/${n}.png`);

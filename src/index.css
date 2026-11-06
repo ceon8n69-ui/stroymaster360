@@ -1,0 +1,39 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+:root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+html,body,#root{height:100%}
+body{margin:0;background:#F1EFEA;color:#23262B;font-family:Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;overflow-x:hidden}
+input,select,textarea{font-size:16px;font-family:inherit}
+button{touch-action:manipulation}
+@layer components{
+.card{@apply bg-white rounded-card shadow-card}
+.iconbtn{@apply w-12 h-12 shrink-0 rounded-btn bg-white flex items-center justify-center text-ink active:bg-soft disabled:opacity-40}
+.iconbtn-soft{@apply w-11 h-11 shrink-0 rounded-[14px] bg-soft flex items-center justify-center text-ink2 active:bg-line}
+.chip{@apply inline-flex items-center gap-2 h-11 px-4 rounded-full bg-white text-[15px] text-ink whitespace-nowrap active:bg-soft}
+.chip-on{@apply bg-ink text-white active:bg-ink}
+.btn{@apply inline-flex items-center justify-center gap-2 min-h-[52px] px-5 rounded-[18px] text-[16px] font-medium active:opacity-90 disabled:opacity-40 select-none}
+.btn-p{@apply text-white;background:linear-gradient(135deg,#F4660F,#FB8A2E)}
+.btn-s{@apply bg-soft text-ink}
+.btn-w{@apply bg-white text-ink}
+.btn-d{@apply bg-badbg text-bad}
+.field{@apply w-full h-[52px] px-4 rounded-[16px] bg-soft text-ink outline-none border border-transparent focus:border-acc focus:bg-white placeholder:text-mute}
+.field-err{@apply border-bad bg-badbg}
+.lbl{@apply block text-[13px] text-ink2 mb-1.5}
+.h-sec{@apply text-[19px] font-medium text-ink}
+.num{font-variant-numeric:tabular-nums}
+}
+.hero{background:linear-gradient(180deg,#F4660F 0%,#F98A2C 48%,#F8BE6C 82%,#F1EFEA 100%)}
+.hero-soft{background:radial-gradient(120% 90% at 100% 0,#F9B98A 0,#FAD7BB 42%,rgba(241,239,234,0) 78%),linear-gradient(180deg,#FBCDA8 0,#F1EFEA 100%)}
+.hatch{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 1.5px,transparent 1.5px 4px)}
+.glass{background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
+.safe-top{padding-top:calc(var(--sat) + 14px)}
+.tabbar-space{padding-bottom:calc(var(--sab) + 108px)}
+.kbd-open .tabbar{display:none}.kbd-open .tabbar-space{padding-bottom:40vh}
+.noscroll::-webkit-scrollbar{display:none}.noscroll{scrollbar-width:none}
+.sheet-enter{animation:sh .16s ease-out}@keyframes sh{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.sheet-enter{animation:none}}
+canvas,svg{touch-action:none}
+svg.static{touch-action:auto}
+@media print{.tabbar{display:none}}
+
+/* касание всегда попадает в сам холст: дочерние фигуры пересоздаются при перерисовке, и жест не должен обрываться */
+.dr-canvas *{pointer-events:none}

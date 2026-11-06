@@ -1,0 +1,48 @@
+name: build
+on: {push: {branches: [main]}, workflow_dispatch: {}}
+permissions: {contents: write, pages: write, id-token: write}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - run: npm ci
+      - run: npm run i18n:check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium && npm run test:e2e
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: dist}
+  pages:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: {name: github-pages}
+    steps:
+      - uses: actions/deploy-pages@v4
+  apk:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - uses: android-actions/setup-android@v3
+      - run: npm ci && npm run build && npx cap sync android
+      - name: Keystore
+        env: {KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}'}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::Нет секрета ANDROID_KEYSTORE_B64: без постоянного ключа обновления APK невозможны"; exit 1; fi
+          echo "$KS" | base64 -d > android/release.keystore
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
+          VERSION_CODE: '${{ github.run_number }}'
+        run: cd android && ./gradlew --no-daemon assembleRelease
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: 'v1.0.${{ github.run_number }}'
+          files: android/app/build/outputs/apk/release/*.apk
