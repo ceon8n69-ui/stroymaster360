@@ -24,6 +24,8 @@ jobs:
   apk:
     needs: test
     runs-on: ubuntu-latest
+    env:
+      HAS_KEY: "${{ secrets.ANDROID_KEYSTORE_B64 != '' }}"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,18 +33,30 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
       - uses: android-actions/setup-android@v3
+        with: {packages: platform-tools}
       - run: npm ci && npm run build && npx cap sync android
       - name: Keystore
+        if: env.HAS_KEY == 'true'
         env: {KS: '${{ secrets.ANDROID_KEYSTORE_B64 }}'}
-        run: |
-          if [ -z "$KS" ]; then echo "::error::Нет секрета ANDROID_KEYSTORE_B64: без постоянного ключа обновления APK невозможны"; exit 1; fi
-          echo "$KS" | base64 -d > android/release.keystore
+        run: echo "$KS" | base64 -d > android/release.keystore
       - name: Build signed APK
+        if: env.HAS_KEY == 'true'
         env:
           KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
           VERSION_CODE: '${{ github.run_number }}'
         run: cd android && ./gradlew --no-daemon assembleRelease
       - uses: softprops/action-gh-release@v2
+        if: env.HAS_KEY == 'true'
         with:
           tag_name: 'v1.0.${{ github.run_number }}'
           files: android/app/build/outputs/apk/release/*.apk
+      # Без ключа проверяем сборку и выкладываем отладочный APK. Поверх него подписанный не установится.
+      - name: Build debug APK
+        if: env.HAS_KEY != 'true'
+        env: {VERSION_CODE: '${{ github.run_number }}'}
+        run: |
+          echo "::warning::Нет секрета ANDROID_KEYSTORE_B64: собран только отладочный APK, без выпуска в Releases"
+          cd android && ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY != 'true'
+        with: {name: debug-apk, path: android/app/build/outputs/apk/debug/*.apk}
