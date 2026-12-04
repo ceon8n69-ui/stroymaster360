@@ -6,6 +6,7 @@ import {db,base,newEstimate,itemFromPrice,newEstimateItem,now,refreshPrices,sour
 import {Estimate,PriceItem,Room} from '../data/types';
 import {computeTotals,itemCost,editItem,applyCoef,internalSummary,EstimateItem,Adjustment,FIELD_LABEL} from '../core/estimate';
 import {METRICS,MetricKey} from '../core/room';
+import {surfLabel,MODE_UNIT} from '../core/works';
 import {money,toKop,fromKop} from '../core/money';
 import {uid} from '../core/drawing';
 import {t,tr} from '../ui/i18n';
@@ -47,7 +48,7 @@ function ItemSheet({item,est,rooms,onClose,readOnly}:{item:EstimateItem;est:Esti
    <div className="space-y-3">
     <TextField testid="it-name" label="Наименование" value={tr(item.name)} onChange={v=>put(editItem(item,{name:v},now()))}/>
     <div className="grid grid-cols-[1fr_90px] gap-3"><NumField testid="it-qty" label="Количество" value={item.qty} onChange={v=>put(editItem(item,{qty:v},now()))}/><TextField label="Ед." value={tr(item.unit)} onChange={v=>put(editItem(item,{unit:v},now()))}/></div>
-    {item.source&&<div className="bg-soft rounded-[16px] p-3 text-[14px] space-y-1"><div>{t('Объём из замера')}: <b className="font-medium num">{live!=null?q(live,3):'—'}</b> ({t(METRICS.find(m=>m.key===item.source!.metric)!.label).toLowerCase()})</div>{item.manualQty?<button data-testid="it-back-source" className="underline" onClick={()=>put({...item,manualQty:false,qty:live??item.qty,history:[...item.history,{field:'qty',from:item.qty,to:live??item.qty,at:now(),note:'замер'}]})}>{t('Вернуть объём из замера')}</button>:<div className="text-mute">{t('Следует за замером. Ручная правка отключит связь.')}</div>}</div>}
+    {item.source&&<div className="bg-soft rounded-[16px] p-3 text-[14px] space-y-1"><div>{t('Объём из замера')}: <b className="font-medium num">{live!=null?q(live,3):'—'}</b> ({item.source.surf?`${surfLabel(item.source.surf.surf,t).toLowerCase()}, ${t(MODE_UNIT[item.source.surf.mode])}`:t(METRICS.find(m=>m.key===item.source!.metric)?.label??'').toLowerCase()})</div>{item.manualQty?<button data-testid="it-back-source" className="underline" onClick={()=>put({...item,manualQty:false,qty:live??item.qty,history:[...item.history,{field:'qty',from:item.qty,to:live??item.qty,at:now(),note:'замер'}]})}>{t('Вернуть объём из замера')}</button>:<div className="text-mute">{t('Следует за замером. Ручная правка отключит связь.')}</div>}</div>}
     <div className="grid grid-cols-2 gap-3"><NumField testid="it-price" label="Цена за единицу" unit="₴" value={fromKop(item.price)} onChange={v=>put(editItem(item,{price:toKop(v)},now()))}/><NumField label="Коэффициент" value={item.coef} onChange={v=>{if(v>0) put(applyCoef(item,v,now()));}}/></div>
     <div className="flex justify-between items-baseline py-1"><span className="text-[14px] text-ink2">{q(item.qty,3)} × {money(item.price)}</span><span className="text-[22px] num" data-testid="it-cost">{money(itemCost(item))}</span></div>
     <TextField label="Комментарий" value={item.comment} onChange={v=>put({...item,comment:v})}/>

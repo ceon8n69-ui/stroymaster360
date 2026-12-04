@@ -1,18 +1,26 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ChevronLeft,X,Check,AlertTriangle,Info} from 'lucide-react';
 import {useNavigate} from 'react-router-dom';
-import {parseNum,fmt} from '../core/units';
+import {parseExpr,isExpr,fmt} from '../core/units';
 import {t} from './i18n';
-/** Числовое поле: принимает запятую, не теряет ввод, подсвечивает ошибку. onChange вызывается только с корректным числом. */
-export function NumField({label,value,onChange,unit,err,min=0,placeholder,testid,allowEmpty}:{label?:string;value:number|null|undefined;onChange:(v:number)=>void;unit?:string;err?:string|boolean;min?:number;placeholder?:string;testid?:string;allowEmpty?:boolean}){
-  const[txt,setTxt]=useState(value==null||(value===0&&!allowEmpty&&false)?'':String(value).replace('.',','));const focus=useRef(false);
-  useEffect(()=>{if(!focus.current){const cur=parseNum(txt);if(cur!==(value??null)) setTxt(value==null?'':String(value).replace('.',','));}},[value]);
-  const n=parseNum(txt);const invalid=txt!==''&&(n==null||n<min);
+/**
+ * Числовое поле: принимает запятую и выражения («2,4+0,6», «250 см»), не теряет ввод и фокус, подсвечивает ошибку.
+ * onChange вызывается только с корректным числом. Пока поле стёрто, значение в модели не трогаем:
+ * экран не перестраивается под пальцем. После ухода из пустого поля: required — вернуть прежнее значение, иначе 0.
+ */
+export function NumField({label,value,onChange,unit,err,min=0,placeholder,testid,allowEmpty,required,hint}:{label?:string;value:number|null|undefined;onChange:(v:number)=>void;unit?:string;err?:string|boolean;min?:number;placeholder?:string;testid?:string;allowEmpty?:boolean;required?:boolean;hint?:string}){
+  const show=(v:number|null|undefined)=>v==null?'':String(v).replace('.',',');
+  const[txt,setTxt]=useState(show(value));const[focused,setFocused]=useState(false);const focus=useRef(false);
+  useEffect(()=>{if(!focus.current){const cur=parseExpr(txt,unit);if(cur!==(value??null)) setTxt(show(value));}},[value]);
+  const n=parseExpr(txt,unit);const invalid=txt!==''&&(n==null||n<min);const expr=focused&&txt!==''&&n!=null&&isExpr(txt);
   return <label className="block min-w-0">{label&&<span className="lbl">{t(label)}{unit?`, ${t(unit)}`:''}</span>}
-    <input data-testid={testid} inputMode="decimal" enterKeyHint="next" autoComplete="off" placeholder={placeholder??'0'} className={`field num ${invalid||err?'field-err':''}`} value={txt}
-      onFocus={e=>{focus.current=true;const el=e.currentTarget;setTimeout(()=>el.scrollIntoView({block:'center',behavior:'auto'}),250);}}
-      onBlur={()=>{focus.current=false;}} onChange={e=>{const v=e.target.value;setTxt(v);const p=parseNum(v);if(p!=null&&p>=min) onChange(p);else if(v==='') onChange(0);}}/>
-    {invalid&&<span className="block text-[13px] text-bad mt-1">{t('Введите число')}{min===0?` ${t('не меньше нуля')}`:''}</span>}
+    <input data-testid={testid} inputMode="decimal" enterKeyHint="next" autoComplete="off" autoCorrect="off" spellCheck={false} placeholder={placeholder??'0'} className={`field num ${invalid||err?'field-err':''}`} value={txt}
+      onFocus={e=>{focus.current=true;setFocused(true);const el=e.currentTarget;setTimeout(()=>{if(document.activeElement===el) el.scrollIntoView({block:'center',behavior:'auto'});},250);}}
+      onBlur={()=>{focus.current=false;setFocused(false);
+        if(txt.trim()===''){if(required||allowEmpty===false) setTxt(show(value));else if((value??0)!==0) onChange(0);return;}
+        const p=parseExpr(txt,unit);if(p!=null&&p>=min){setTxt(show(p));if(p!==value) onChange(p);}}}
+      onChange={e=>{const v=e.target.value;setTxt(v);if(v.trim()===''){if(allowEmpty) onChange(0);return;}const p=parseExpr(v,unit);if(p!=null&&p>=min&&p!==value) onChange(p);}}/>
+    {expr?<span className="block text-[13px] text-acc mt-1 num">= {fmt(n!,3)}{unit?` ${t(unit)}`:''}</span>:invalid?<span className="block text-[13px] text-bad mt-1">{t('Введите число')}{min===0?` ${t('не меньше нуля')}`:''}</span>:hint?<span className="block text-[12px] text-mute mt-1">{t(hint)}</span>:null}
   </label>;
 }
 export function TextField({label,value,onChange,area,type,placeholder,testid}:{label?:string;value:string;onChange:(v:string)=>void;area?:boolean;type?:string;placeholder?:string;testid?:string}){

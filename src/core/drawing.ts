@@ -1,4 +1,5 @@
 // Модель чертежа: все координаты в миллиметрах. Экранный масштаб в модель не попадает.
+import {furnParts,furnDef,routeDef,P3} from './furniture';
 import {Pt,dist,projectOnSegment,signedArea,offsetPolygon,simplifyPolygon,polygonArea,centroid,normalizePolygon,bbox} from './geometry';
 export type Layer='walls'|'openings'|'dims'|'electric'|'plumbing'|'heating'|'finish'|'furniture'|'notes';
 export const LAYERS:{key:Layer;label:string}[]=[{key:'walls',label:'Стены'},{key:'openings',label:'Проёмы'},{key:'dims',label:'Размеры'},{key:'electric',label:'Электрика'},{key:'plumbing',label:'Сантехника'},{key:'heating',label:'Отопление'},{key:'finish',label:'Отделка'},{key:'furniture',label:'Мебель'},{key:'notes',label:'Примечания'}];
@@ -7,7 +8,9 @@ export interface DOpening{id:string;wallId:string;type:'door'|'window';pos:numbe
 export type Item=
  |{id:string;type:'column';p:Pt;w:number;h:number;layer:Layer}
  |{id:string;type:'stair';p:Pt;w:number;l:number;steps:number;rot:number;layer:Layer}
- |{id:string;type:'symbol';p:Pt;sym:string;rot:number;layer:Layer}
+ |{id:string;type:'symbol';p:Pt;sym:string;rot:number;layer:Layer;/** высота над полом, мм — для 3D */ z?:number}
+ |{id:string;type:'furn';p:Pt;kind:string;w:number;d:number;h:number;z:number;rot:number;layer:Layer;color?:string}
+ |{id:string;type:'route';pts:P3[];kind:string;layer:Layer}
  |{id:string;type:'line';a:Pt;b:Pt;layer:Layer}
  |{id:string;type:'rect';p:Pt;w:number;h:number;layer:Layer}
  |{id:string;type:'circle';p:Pt;r:number;layer:Layer}
@@ -21,7 +24,7 @@ export const DRAW_MODES:{key:string;label:string;layer:Layer;walls:boolean;tag:'
  {key:'electric',label:'Электрика',layer:'electric',walls:true,tag:'plan'},{key:'plumbing',label:'Сантехника',layer:'plumbing',walls:true,tag:'plan'},{key:'heating',label:'Отопление',layer:'heating',walls:true,tag:'plan'},
  {key:'roof',label:'Кровля',layer:'notes',walls:false,tag:'draft'},{key:'foundation',label:'Фундамент',layer:'walls',walls:true,tag:'plan'},{key:'stairs',label:'Лестницы',layer:'notes',walls:false,tag:'auto'},{key:'metal',label:'Металлоконструкции',layer:'notes',walls:false,tag:'draft'},{key:'free',label:'Произвольный технический чертёж',layer:'notes',walls:true,tag:'draft'}];
 export const SYMBOLS:{key:string;label:string;layer:Layer}[]=[
- {key:'socket',label:'Розетка',layer:'electric'},{key:'switch',label:'Выключатель',layer:'electric'},{key:'lamp',label:'Светильник',layer:'electric'},{key:'panel',label:'Щиток',layer:'electric'},
+ {key:'socket',label:'Розетка',layer:'electric'},{key:'socket2',label:'Розетка двойная',layer:'electric'},{key:'switch',label:'Выключатель',layer:'electric'},{key:'switch2',label:'Выключатель двойной',layer:'electric'},{key:'lamp',label:'Светильник',layer:'electric'},{key:'spot',label:'Точечный светильник',layer:'electric'},{key:'lowv',label:'ТВ / интернет',layer:'electric'},{key:'jbox',label:'Распаечная коробка',layer:'electric'},{key:'panel',label:'Щиток',layer:'electric'},
  {key:'sink',label:'Раковина',layer:'plumbing'},{key:'toilet',label:'Унитаз',layer:'plumbing'},{key:'bath',label:'Ванна',layer:'plumbing'},{key:'riser',label:'Стояк',layer:'plumbing'},
  {key:'radiator',label:'Радиатор',layer:'heating'},{key:'boiler',label:'Котёл',layer:'heating'},{key:'bed',label:'Кровать',layer:'furniture'},{key:'table',label:'Стол',layer:'furniture'},{key:'sofa',label:'Диван',layer:'furniture'}];
 export const uid=()=>(globalThis.crypto?.randomUUID?.()??`id-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -64,6 +67,7 @@ export function deleteEl(m:DrawingModel,id:string):DrawingModel{
 }
 function moveItem(i:Item,dx:number,dy:number):Item{
   const mv=(p:Pt)=>RP({x:p.x+dx,y:p.y+dy});
+  if(i.type==='route') return{...i,pts:i.pts.map(p=>({...mv(p),z:p.z}))};
   if('a' in i) return{...i,a:mv(i.a),b:mv(i.b)};return{...i,p:mv((i as any).p)} as Item;
 }
 export function moveEl(m:DrawingModel,id:string,dx:number,dy:number):DrawingModel{
@@ -109,7 +113,12 @@ export const push=<T,>(h:Hist<T>,n:T,max=100):Hist<T>=>n===h.present?h:({past:[.
 export const undo=<T,>(h:Hist<T>):Hist<T>=>h.past.length?{past:h.past.slice(0,-1),present:h.past[h.past.length-1],future:[h.present,...h.future]}:h;
 export const redo=<T,>(h:Hist<T>):Hist<T>=>h.future.length?{past:[...h.past,h.present],present:h.future[0],future:h.future.slice(1)}:h;
 // ---------- Поиск помещений по замкнутым контурам стен ----------
-export interface Face{key:string;center:Pt[];inner:Pt[];area:number;wallIds:string[];openings:{type:'door'|'window';width:number;height:number}[]}
+export interface Face{key:string;center:Pt[];inner:Pt[];area:number;wallIds:string[];openings:{id?:string;type:'door'|'window';width:number;height:number;sill?:number;wall?:number}[]}
+/** Номер стены помещения (ребра внутреннего контура), на которой стоит проём. */
+function openingEdge(m:DrawingModel,o:DOpening,inner:Pt[]):number{
+  const w=m.walls.find(x=>x.id===o.wallId);if(!w) return 0;const u=wallDir(w);const c={x:w.a.x+u.x*o.pos,y:w.a.y+u.y*o.pos};let best=0,bd=Infinity;
+  inner.forEach((a,i)=>{const b=inner[(i+1)%inner.length];const d=projectOnSegment(c,a,b).d;if(d<bd){bd=d;best=i;}});return best;
+}
 export function findFaces(m:DrawingModel):Face[]{
   const nodes:Pt[]=[];const nodeId=(p:Pt)=>{let i=nodes.findIndex(n=>dist(n,p)<1);if(i<0){nodes.push(p);i=nodes.length-1;}return i;};
   m.walls.forEach(w=>{nodeId(w.a);nodeId(w.b);});
@@ -138,7 +147,7 @@ export function findFaces(m:DrawingModel):Face[]{
     const inner=simplifyPolygon(offsetPolygon(poly,off),0.01);
     const wallIds=[...new Set(pathS.map(s=>segs[s].wall.id))];
     faces.push({key:[...wallIds].sort().join('|'),center:poly,inner,area:polygonArea(inner),wallIds,
-      openings:m.openings.filter(o=>wallIds.includes(o.wallId)).map(o=>({type:o.type,width:o.width,height:o.height}))});
+      openings:m.openings.filter(o=>wallIds.includes(o.wallId)).map(o=>({id:o.id,type:o.type,width:o.width,height:o.height,sill:o.sill,wall:openingEdge(m,o,inner)}))});
   }
   return faces;
 }
@@ -174,6 +183,8 @@ function symbolPrims(s:Extract<Item,{type:'symbol'}>,color:string):DPrim[]{
   const P=(x:number,y:number):Pt=>{const q=s.rot*Math.PI/180;return{x:s.p.x+x*Math.cos(q)-y*Math.sin(q),y:s.p.y+x*Math.sin(q)+y*Math.cos(q)};};
   const id=s.id;const L=(pts:[number,number][],close=false):DPrim=>({k:'poly',pts:pts.map(([x,y])=>P(x,y)),stroke:color,sw:1.2,id,close,fill:close?'#FFFFFF':undefined});const C=(x:number,y:number,r:number):DPrim=>({k:'circle',c:P(x,y),r,stroke:color,sw:1.2,id,fill:'#FFFFFF'});
   switch(s.sym){
+   case'socket2':return[C(-80,0,90),C(80,0,90),L([[-170,0],[170,0]])];case'switch2':return[C(0,0,80),L([[0,0],[140,-140]]),L([[0,0],[-140,-140]])];
+   case'spot':return[C(0,0,70),L([[-50,-50],[50,50]]),L([[-50,50],[50,-50]])];case'lowv':return[C(0,0,100),L([[-70,-40],[70,-40]]),L([[0,-40],[0,70]])];case'jbox':return[L([[-90,-90],[90,-90],[90,90],[-90,90]],true),C(0,0,40)];
    case'socket':return[C(0,0,110),L([[-110,0],[110,0]])];case'switch':return[C(0,0,80),L([[0,0],[140,-140]])];case'lamp':return[C(0,0,150),L([[-106,-106],[106,106]]),L([[-106,106],[106,-106]])];case'panel':return[L([[-250,-100],[250,-100],[250,100],[-250,100]],true),L([[-250,100],[250,-100]])];
    case'sink':return[L([[-250,-200],[250,-200],[250,200],[-250,200]],true),C(0,0,120)];case'toilet':return[L([[-180,-300],[180,-300],[180,-150],[-180,-150]],true),C(0,70,200)];case'bath':return[L([[-850,-375],[850,-375],[850,375],[-850,375]],true),L([[-750,-275],[750,-275],[750,275],[-750,275]],true)];case'riser':return[C(0,0,70),C(0,0,25)];
    case'radiator':return[L([[-400,-50],[400,-50],[400,50],[-400,50]],true),L([[-200,-50],[-200,50]]),L([[0,-50],[0,50]]),L([[200,-50],[200,50]])];case'boiler':return[L([[-200,-200],[200,-200],[200,200],[-200,200]],true),L([[-200,-200],[200,200]])];
@@ -205,6 +216,12 @@ export function modelPrims(m:DrawingModel,o:PrimOpts):DPrim[]{
      case'column':out.push({k:'poly',pts:[{x:i.p.x-i.w/2,y:i.p.y-i.h/2},{x:i.p.x+i.w/2,y:i.p.y-i.h/2},{x:i.p.x+i.w/2,y:i.p.y+i.h/2},{x:i.p.x-i.w/2,y:i.p.y+i.h/2}],fill:col,id:i.id,close:true});break;
      case'stair':{const q=i.rot*Math.PI/180;const P=(x:number,y:number):Pt=>({x:i.p.x+x*Math.cos(q)-y*Math.sin(q),y:i.p.y+x*Math.sin(q)+y*Math.cos(q)});out.push({k:'poly',pts:[P(0,0),P(i.l,0),P(i.l,i.w),P(0,i.w)],stroke:col,sw:1.2,id:i.id,close:true,fill:'#FFFFFF'});for(let k=1;k<i.steps;k++){const x=i.l*k/i.steps;out.push({k:'poly',pts:[P(x,0),P(x,i.w)],stroke:col,sw:0.8,id:i.id});}out.push({k:'poly',pts:[P(0,i.w/2),P(i.l,i.w/2)],stroke:col,sw:0.8,id:i.id});break;}
      case'symbol':out.push(...symbolPrims(i,col));break;
+     case'furn':{const q=i.rot*Math.PI/180,cs=Math.cos(q),sn=Math.sin(q);const P=(x:number,y:number):Pt=>({x:i.p.x+x*cs-y*sn,y:i.p.y+x*sn+y*cs});
+       const parts=furnParts(i.kind,i.w,i.d,i.h,i.color);out.push({k:'poly',pts:[P(-i.w/2,-i.d/2),P(i.w/2,-i.d/2),P(i.w/2,i.d/2),P(-i.w/2,i.d/2)],fill:'#FFFFFF',stroke:col,sw:1.2,id:i.id,close:true});
+       for(const pt of parts.slice(1)) if(pt.w>i.w*.08&&pt.d>i.d*.08&&pt.w<i.w*.999+1&&pt.d>30) out.push({k:'poly',pts:[P(pt.x-pt.w/2,pt.y-pt.d/2),P(pt.x+pt.w/2,pt.y-pt.d/2),P(pt.x+pt.w/2,pt.y+pt.d/2),P(pt.x-pt.w/2,pt.y+pt.d/2)],stroke:col,sw:.7,id:i.id,close:true});
+       out.push({k:'poly',pts:[P(-i.w*.12,-i.d/2),P(0,-i.d/2-Math.min(120,i.d*.15)),P(i.w*.12,-i.d/2)],stroke:col,sw:.8,id:i.id});
+       if(Math.min(i.w,i.d)>=400) out.push({k:'text',p:i.p,t:furnDef(i.kind).label,size:Math.min(tm*.7,Math.min(i.w,i.d)*.22,i.w/(furnDef(i.kind).label.length*.6)),fill:col,anchor:'middle',rot:textAngle({x:cs,y:sn}),id:i.id});break;}
+     case'route':{const c=i.id===o.selected?ACC:routeDef(i.kind).color;if(i.pts.length>1) out.push({k:'poly',pts:i.pts.map(p=>({x:p.x,y:p.y})),stroke:c,sw:1.6,id:i.id,dash:true});for(const p of[i.pts[0],i.pts[i.pts.length-1]]) if(p) out.push({k:'circle',c:{x:p.x,y:p.y},r:40,fill:c,id:i.id});break;}
      case'line':out.push({k:'poly',pts:[i.a,i.b],stroke:col,sw:1.2,id:i.id});break;
      case'rect':out.push({k:'poly',pts:[i.p,{x:i.p.x+i.w,y:i.p.y},{x:i.p.x+i.w,y:i.p.y+i.h},{x:i.p.x,y:i.p.y+i.h}],stroke:col,sw:1.2,id:i.id,close:true});break;
      case'circle':out.push({k:'circle',c:i.p,r:i.r,stroke:col,sw:1.2,id:i.id});break;
@@ -223,7 +240,7 @@ export function modelPrims(m:DrawingModel,o:PrimOpts):DPrim[]{
 }
 const textAngle=(u:Pt)=>{let a=Math.atan2(u.y,u.x)*180/Math.PI;if(a>90) a-=180;if(a<=-90) a+=180;return a;};
 export function modelBounds(m:DrawingModel):{minX:number;minY:number;maxX:number;maxY:number}|null{
-  const pts:Pt[]=[];m.walls.forEach(w=>{pts.push(w.a,w.b);});m.items.forEach(i=>{if('a' in i){pts.push(i.a,i.b);}else if(i.type==='circle'){pts.push({x:i.p.x-i.r,y:i.p.y-i.r},{x:i.p.x+i.r,y:i.p.y+i.r});}else if(i.type==='rect'||i.type==='column'){pts.push(i.p,{x:i.p.x+i.w,y:i.p.y+i.h});}else if(i.type==='stair'){pts.push(i.p,{x:i.p.x+i.l,y:i.p.y+i.w});}else pts.push((i as any).p);});
+  const pts:Pt[]=[];m.walls.forEach(w=>{pts.push(w.a,w.b);});m.items.forEach(i=>{if('a' in i){pts.push(i.a,i.b);}else if(i.type==='circle'){pts.push({x:i.p.x-i.r,y:i.p.y-i.r},{x:i.p.x+i.r,y:i.p.y+i.r});}else if(i.type==='rect'||i.type==='column'){pts.push(i.p,{x:i.p.x+i.w,y:i.p.y+i.h});}else if(i.type==='stair'){pts.push(i.p,{x:i.p.x+i.l,y:i.p.y+i.w});}else if(i.type==='route'){pts.push(...i.pts);}else if(i.type==='furn'){const r=Math.hypot(i.w,i.d)/2;pts.push({x:i.p.x-r,y:i.p.y-r},{x:i.p.x+r,y:i.p.y+r});}else pts.push((i as any).p);});
   if(!pts.length) return null;return bbox(pts);
 }
 export function faceLabelPoint(f:Face):Pt{return centroid(f.inner);}
@@ -232,7 +249,7 @@ export function primsToSvg(ps:DPrim[],b:{minX:number;minY:number;maxX:number;max
   const W=b.maxX-b.minX+2*pad,H=b.maxY-b.minY+2*pad;const tx=(p:Pt)=>`${(p.x-b.minX+pad).toFixed(2)},${(b.maxY-p.y+pad).toFixed(2)}`;const swK=1/pxPerMm;
   const esc=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const body=ps.map(p=>{
-    if(p.k==='poly') return`<${p.close?'polygon':'polyline'} points="${p.pts.map(tx).join(' ')}" fill="${p.fill??'none'}"${p.stroke?` stroke="${p.stroke}" stroke-width="${((p.sw??1)*swK).toFixed(2)}"`:''}/>`;
+    if(p.k==='poly') return`<${p.close?'polygon':'polyline'} points="${p.pts.map(tx).join(' ')}" fill="${p.fill??'none'}"${p.stroke?` stroke="${p.stroke}" stroke-width="${((p.sw??1)*swK).toFixed(2)}"${p.dash?` stroke-dasharray="${(7*swK).toFixed(1)} ${(5*swK).toFixed(1)}"`:''}`:''}/>`;
     if(p.k==='circle') return`<circle cx="${(p.c.x-b.minX+pad).toFixed(2)}" cy="${(b.maxY-p.c.y+pad).toFixed(2)}" r="${p.r}" fill="${p.fill??'none'}" stroke="${p.stroke??INK}" stroke-width="${((p.sw??1)*swK).toFixed(2)}"/>`;
     const X=p.p.x-b.minX+pad,Y=b.maxY-p.p.y+pad;return`<text x="${X.toFixed(2)}" y="${Y.toFixed(2)}" font-size="${p.size.toFixed(1)}" font-family="Onest,Arial,sans-serif"${p.bold?' font-weight="600"':''} fill="${p.fill??INK}" text-anchor="${p.anchor??'start'}" dominant-baseline="middle"${p.rot?` transform="rotate(${(-p.rot).toFixed(2)} ${X.toFixed(2)} ${Y.toFixed(2)})"`:''}>${esc(p.t)}</text>`;
   }).join('');
@@ -266,6 +283,8 @@ export function hitTest(m:DrawingModel,q:Pt,tol:number):string|null{
       case'column':if(Math.abs(q.x-it.p.x)<=it.w/2+tol&&Math.abs(q.y-it.p.y)<=it.h/2+tol) return it.id;break;
       case'stair':{const a=it.rot*Math.PI/180,dx=q.x-it.p.x,dy=q.y-it.p.y,x=dx*Math.cos(a)+dy*Math.sin(a),y=-dx*Math.sin(a)+dy*Math.cos(a);if(x>=-tol&&x<=it.l+tol&&y>=-tol&&y<=it.w+tol) return it.id;break;}
       case'symbol':if(dist(q,it.p)<Math.max(tol,250)) return it.id;break;
+      case'furn':{const a=it.rot*Math.PI/180,dx=q.x-it.p.x,dy=q.y-it.p.y,x=dx*Math.cos(a)+dy*Math.sin(a),y=-dx*Math.sin(a)+dy*Math.cos(a);if(Math.abs(x)<=it.w/2+tol&&Math.abs(y)<=it.d/2+tol) return it.id;break;}
+      case'route':for(let k=1;k<it.pts.length;k++) if(projectOnSegment(q,it.pts[k-1],it.pts[k]).d<Math.max(tol,60)) return it.id;break;
     }
   }
   if(usable('openings')) for(const o of m.openings){const w=m.walls.find(x=>x.id===o.wallId);if(!w) continue;const u=wallDir(w);const c={x:w.a.x+u.x*o.pos,y:w.a.y+u.y*o.pos};if(dist(q,c)<Math.max(o.width/2,tol)) return o.id;}

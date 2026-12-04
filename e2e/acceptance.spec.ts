@@ -124,3 +124,18 @@ test('редактор: масштаб двумя пальцами следуе�
   // кнопки масштаба
   const r4=await rect();await page.getByTestId('dr-zoom-in').click();const r5=await rect();expect(r5.w).toBeGreaterThan(r4.w);await page.getByTestId('dr-zoom-out').click();const r6=await rect();expect(r6.w).toBeCloseTo(r4.w,0);
 });
+test('замер: стирание поля не сбрасывает экран, выражения, фронт работ, 3D',async({page})=>{
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/');await page.getByTestId('new-project').click();await page.getByTestId('p-name').fill('Дом');await page.getByTestId('p-save').click();
+  await page.getByTestId('room-add').click();await page.getByTestId('room-new-name').fill('Зал');await page.getByTestId('room-create').click();
+  await page.getByTestId('r-l').fill('4');await page.getByTestId('r-w').fill('300 см');await expect(page.getByTestId('m-floorArea')).toContainText('12');
+  await page.getByTestId('preset-door-80').click();const f=page.getByTestId('op-w-0');await f.click();await f.press('End');for(let i=0;i<5;i++) await f.press('Backspace');
+  await expect(page.getByTestId('room-metrics')).toBeVisible();await expect(f).toBeFocused();await f.pressSequentially('0,9');await expect(f).toBeFocused();await f.blur();
+  await expect(page.getByTestId('m-plinth')).toContainText('13,1');
+  await page.getByTestId('surf-floor').click();await page.getByTestId('work-add').click();await page.getByTestId('work-search').fill('Ламинат');await page.getByTestId('work-pick-item').first().click();
+  await page.getByTestId('work-price').fill('200');await expect(page.getByTestId('works-total')).toContainText('2 400');
+  await page.getByTestId('work-mode-pm').click();await expect(page.getByTestId('works-total')).toContainText('2 620');
+  await page.getByTestId('room-3d').click();await expect(page.getByTestId('p3d-tool-select')).toBeVisible();await page.waitForTimeout(800);
+  await page.getByTestId('p3d-tool-furn').click();await page.getByTestId('furn-bed2').click();await expect(page.getByTestId('p3d-inspector')).toBeVisible();
+  await page.getByTestId('p3d-back').click();expect(errors).toEqual([]);
+});

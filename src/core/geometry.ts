@@ -101,3 +101,13 @@ export function normalizePolygon(p:Pt[]):Pt[]{
   const q=signedArea(p)<0?[...p].reverse():[...p]; const b=bbox(q);
   return q.map(a=>({x:r3(a.x-b.minX),y:r3(a.y-b.minY)}));
 }
+/** Замкнуть обход: последняя стена идёт в начальную точку, поворот перед ней подгоняется. */
+export function closeWalk(segs:WalkSeg[]):WalkSeg[]|null{
+  const n=segs.length;if(n<3) return null;let x=0,y=0,h=0;
+  for(let i=0;i<n-1;i++){x+=segs[i].len*Math.cos(h*Math.PI/180);y+=segs[i].len*Math.sin(h*Math.PI/180);if(i<n-2) h+=segs[i].turn;}
+  const L=Math.hypot(x,y);if(L<1e-6) return null;const dir=Math.atan2(-y,-x)*180/Math.PI;
+  const norm=(a:number)=>{let v=((a+180)%360+360)%360-180;if(v===-180) v=180;return v;};
+  const prevTurn=norm(dir-h);const out=segs.map(s=>({...s}));out[n-2].turn=Math.round(prevTurn*100)/100;
+  const sumOther=out.slice(0,n-1).reduce((s,q)=>s+q.turn,0);const total=sumOther>=0?360:-360;
+  out[n-1]={len:Math.round(L*1000)/1000,turn:Math.round(norm(total-sumOther)*100)/100};return out;
+}

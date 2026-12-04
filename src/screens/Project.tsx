@@ -1,7 +1,8 @@
 import React,{useMemo,useRef,useState} from 'react';
 import {useParams,useNavigate,useSearchParams} from 'react-router-dom';
 import {useLiveQuery} from 'dexie-react-hooks';
-import {MoreHorizontal,Plus,ArrowUpRight,Trash2,DoorOpen,PencilRuler,ReceiptText,Package,CheckCircle2,Wallet,FileText,Camera,Share2,Eye,Pencil,Calculator,Move} from 'lucide-react';
+import {MoreHorizontal,Plus,ArrowUpRight,Trash2,DoorOpen,PencilRuler,ReceiptText,Package,CheckCircle2,Wallet,FileText,Camera,Share2,Eye,Pencil,Calculator,Move,Box} from 'lucide-react';
+import {open3D} from './open3d';
 import {db,emptyRoom,saveRoom,newEstimate,base,trashProject,getSettings,nextDocNumber,now,newEstimateItem} from '../data/db';
 import {Room,Tx,Photo,DocRecord,PhotoMark} from '../data/types';
 import {computeRoom,roomPolygon} from '../core/room';
@@ -26,7 +27,7 @@ export function ProjectScreen(){
   const polys=rooms.filter(r=>computeRoom(r).ok).map(roomPolygon);
   return <div className="tabbar-space min-h-full">
    <div className="hero-soft pb-1"><Header back="/" title={p.name} right={<button aria-label={t('Ещё')} data-testid="p-more" className="iconbtn" onClick={()=>setMore(true)}><MoreHorizontal size={20}/></button>}/>
-    <div className="px-4 flex gap-2 overflow-x-auto noscroll"><span className="chip"><span className="w-2.5 h-2.5 rounded-full bg-ink"/>{t(p.type)}</span><span className="chip"><span className="w-2.5 h-2.5 rounded-full border-[3px] border-acc"/>{t(p.status)}</span>{p.phone&&<a className="chip" href={`tel:${p.phone}`}>{p.client||p.phone}</a>}</div>
+    <div className="px-4 flex gap-2 overflow-x-auto noscroll"><span className="chip"><span className="w-2.5 h-2.5 rounded-full bg-ink"/>{t(p.type)}</span><span className="chip"><span className="w-2.5 h-2.5 rounded-full border-[3px] border-acc"/>{t(p.status)}</span>{p.phone&&<a className="chip" href={`tel:${p.phone}`}>{p.client||p.phone}</a>}{(dr||polys.length>0)&&<button data-testid="p-3d" className="chip !bg-ink !text-white" onClick={()=>open3D(id!,nav)}><Box size={17}/>{t('3D-обход')}</button>}</div>
     {(dr||polys.length>0)&&<IsoView className="w-full h-[190px] mt-1 px-4" walls={dr?.model.walls} floors={polys} height={dr?dr.model.defaultHeight/1000:(rooms[0]?.height||2.7)}/>}
     <div className="flex gap-2 overflow-x-auto noscroll px-4 mt-3 pb-2">{TABS.map(([k,l,I])=><button key={k} data-testid={`ptab-${k}`} onClick={()=>nav(`/objects/${id}/${k}`,{replace:true})} className={`chip shrink-0 ${tab===k?'chip-on':''}`}><I size={17}/>{t(l)}</button>)}</div>
    </div>

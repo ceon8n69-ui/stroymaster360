@@ -1,6 +1,7 @@
 import Dexie,{Table} from 'dexie';
 import {uid} from '../core/drawing';
 import {computeRoom,metricValue} from '../core/room';
+import {surfQty,metricFor,MODE_UNIT,workQty,Surf} from '../core/works';
 import type {EstimateItem} from '../core/estimate';
 import {Project,Room,Estimate,PriceItem,Drawing,CalcRun,Tx,Photo,Note,DocRecord,Settings,SCHEMA_VERSION,Base} from './types';
 import {CATALOG} from './catalog';
@@ -39,7 +40,7 @@ export async function syncEstimates(projectId:string){
   }
 }
 export function sourceQty(i:EstimateItem,rooms:Room[]):number|null{
-  if(!i.source) return null;let s=0;for(const id of i.source.roomIds){const r=rooms.find(x=>x.id===id);if(!r) continue;const m=computeRoom(r);if(m.ok) s+=metricValue(m,i.source.metric);}
+  if(!i.source) return null;let s=0;const sf=i.source.surf;for(const id of i.source.roomIds){const r=rooms.find(x=>x.id===id);if(!r) continue;const m=computeRoom(r);if(!m.ok) continue;if(sf){const v=surfQty(m,sf.surf,sf.mode,sf.thick);if(v!=null) s+=v;}else s+=metricValue(m,i.source.metric);}
   return Math.round(s*(i.source.factor||1)*1000)/1000;
 }
 export const newEstimateItem=(p:Partial<EstimateItem>):EstimateItem=>({id:uid(),section:'',name:'',unit:'м²',qty:0,price:0,comment:'',kind:'work',isExtra:false,doneQty:0,costPrice:0,basePrice:p.price??0,coef:1,manualQty:false,history:[],...p});
@@ -77,4 +78,17 @@ export async function integrityReport(){
   await check('Помещения',db.rooms);await check('Сметы',db.estimates);await check('Чертежи',db.drawings);await check('Платежи',db.txs);await check('Фото',db.photos);
   for(const e of await db.estimates.toArray()) for(const i of e.items) if(!Number.isFinite(i.qty)||i.qty<0||!Number.isInteger(i.price)||i.price<0) issues.push(`Смета ${e.number}: некорректная строка «${i.name}»`);
   return issues;
+}
+/** Фронт работ помещения → черновик сметы. Повторная отправка обновляет те же строки, а не дублирует. */
+export async function worksToEstimate(estId:string,room:Room,label:(s:Surf)=>string):Promise<{added:number;updated:number}>{
+  const e=await db.estimates.get(estId);if(!e||e.status!=='draft') return{added:0,updated:0};
+  const m=computeRoom(room);let added=0,updated=0;const items=[...e.items];
+  for(const w of room.works??[]){
+    const src={roomIds:[room.id],metric:metricFor(w.surf,w.mode),factor:w.factor>0?w.factor:1,surf:{surf:w.surf,mode:w.mode,thick:w.thick,workId:w.id}};
+    const qty=workQty(m,w);const unit=MODE_UNIT[w.mode];const comment=`${room.name} · ${label(w.surf)}`;
+    const i=items.findIndex(x=>x.source?.surf?.workId===w.id);
+    if(i>=0){const o=items[i];items[i]={...o,name:w.name,unit,price:w.price,basePrice:w.price,source:src,comment,qty:o.manualQty?o.qty:qty,manualQty:o.manualQty||w.qty!=null,history:o.qty!==qty&&!o.manualQty?[...o.history,{field:'qty',from:o.qty,to:qty,at:now(),note:'замер'}]:o.history};updated++;}
+    else{items.push(newEstimateItem({section:room.name,kind:w.kind,name:w.name,unit,qty,price:w.price,basePrice:w.price,priceItemId:w.priceItemId??undefined,comment,source:src,manualQty:w.qty!=null}));added++;}
+  }
+  await db.estimates.put({...e,items,updatedAt:now()});return{added,updated};
 }

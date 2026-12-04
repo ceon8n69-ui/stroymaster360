@@ -1,4 +1,5 @@
 import React,{useState} from 'react';
+import {faceOpenings} from '../data/drawingSync';
 import {useLiveQuery} from 'dexie-react-hooks';
 import {useNavigate} from 'react-router-dom';
 import {Plus,ArrowUpRight,Trash2,PencilRuler,LayoutGrid} from 'lucide-react';
@@ -23,7 +24,7 @@ export async function planFromRooms(projectId:string,rooms:Room[],name:string,mo
   const{model,links}=modelFromRooms(ok.map(r=>({id:r.id,poly:roomPolygon(r),height:r.height||2.7,openings:r.openings})));
   const d:Drawing={...base(),projectId,name,mode,model,versions:[]};await db.drawings.add(d);const faces=findFaces(model);
   for(const l of links){const r=ok.find(x=>x.id===l.roomId)!;const f=faces.find(x=>x.key===l.key);if(!f) continue;
-    await saveRoom({...r,shape:'poly',polyMode:'vertices',vertices:faceToVertices(f),drawingId:d.id,faceKey:f.key,openings:f.openings.map((o,i)=>({id:`${f.key.slice(0,8)}-${i}`,type:o.type,width:o.width/1000,height:o.height/1000,count:1,fromDrawing:true}))});}
+    await saveRoom({...r,shape:'poly',polyMode:'vertices',vertices:faceToVertices(f),drawingId:d.id,faceKey:f.key,openings:faceOpenings(f,[]).map(o=>({...o,depth:r.openings.find(x=>x.type===o.type&&Math.abs(x.width-o.width)<1e-6&&Math.abs(x.height-o.height)<1e-6)?.depth}))});}
   return d;
 }
 export function NewDrawingSheet({open,onClose,projectId,rooms}:{open:boolean;onClose:()=>void;projectId?:string;rooms?:Room[]}){

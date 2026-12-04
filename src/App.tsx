@@ -13,6 +13,7 @@ import {PriceScreen} from './screens/Price';
 import {CalcScreen} from './screens/Calc';
 import {SettingsScreen} from './screens/Settings';
 import {DrawingsScreen} from './screens/Drawings';
+const Plan3D=lazy(()=>import('./screens/Plan3D').then(m=>({default:m.Plan3D})));
 const DrawingEditor=lazy(()=>import('./screens/DrawingEditor').then(m=>({default:m.DrawingEditor})));
 function Tabs(){
   const{pathname}=useLocation();if(/^\/drawings\/[^/]+/.test(pathname)) return null;
@@ -43,7 +44,7 @@ export function App(){
     <Route path="/objects/:id" element={<ProjectScreen/>}/><Route path="/objects/:id/:tab" element={<ProjectScreen/>}/>
     <Route path="/objects/:id/rooms/:rid" element={<RoomScreen/>}/>
     <Route path="/estimates" element={<EstimatesScreen/>}/><Route path="/estimates/:id" element={<EstimateScreen/>}/>
-    <Route path="/drawings" element={<DrawingsScreen/>}/><Route path="/drawings/:id" element={<Suspense fallback={null}><DrawingEditor/></Suspense>}/>
+    <Route path="/drawings" element={<DrawingsScreen/>}/><Route path="/drawings/:id" element={<Suspense fallback={null}><DrawingEditor/></Suspense>}/><Route path="/drawings/:id/3d" element={<Suspense fallback={<div className="fixed inset-0 bg-[#EEF0F3]"/>}><Plan3D/></Suspense>}/>
     <Route path="/price" element={<PriceScreen/>}/><Route path="/calc/:id" element={<CalcScreen/>}/>
     <Route path="/settings" element={<SettingsScreen/>}/><Route path="*" element={<Navigate to="/"/>}/>
   </Routes><Tabs/><Overlays/></Router>;

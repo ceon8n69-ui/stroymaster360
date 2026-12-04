@@ -1,11 +1,13 @@
 import {Kop,roundKop} from './money';
 import {MetricKey} from './room';
+import type {Surf,WorkMode} from './works';
 export interface HistoryEntry{field:string;from:string|number;to:string|number;at:number;note?:string}
 export interface EstimateItem{
   id:string;section:string;name:string;unit:string;qty:number;price:Kop;comment:string;
   kind:'work'|'material';isExtra:boolean;doneQty:number;costPrice:Kop; // себестоимость за единицу: только внутренняя смета
   basePrice:Kop;coef:number;priceItemId?:string;calcRunId?:string;
-  source?:{roomIds:string[];metric:MetricKey;factor:number};manualQty:boolean;history:HistoryEntry[];
+  source?:{roomIds:string[];metric:MetricKey;factor:number;
+    /** строка из фронта работ помещения: поверхность и способ счёта */ surf?:{surf:Surf;mode:WorkMode;thick?:number;workId:string}};manualQty:boolean;history:HistoryEntry[];
 }
 export interface Adjustment{id:string;name:string;type:'discount'|'markup'|'tax';mode:'percent'|'amount';value:number}
 export interface PlanCosts{purchases:Kop;helpers:Kop;transport:Kop;other:Kop}
