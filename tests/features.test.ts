@@ -36,3 +36,10 @@ describe('3D: мебель и трассы',()=>{
    const mv=D.moveEl(m,'r',100,0);expect((mv.items[1] as any).pts[0]).toEqual({x:100,y:3000,z:300});expect(D.modelBounds(m)!.maxY).toBeGreaterThan(3000-1);
    expect(D.modelPrims(m,{textMm:100}).some(p=>p.k==='poly'&&(p as any).dash)).toBe(true);});
 });
+describe('Поиск помещений на плане',()=>{
+ const box=(x0:number,y0:number,x1:number,y1:number)=>{let m=D.emptyModel();m=D.addWall(m,{x:x0,y:y0},{x:x1,y:y0});m=D.addWall(m,{x:x1,y:y0},{x:x1,y:y1});m=D.addWall(m,{x:x1,y:y1},{x:x0,y:y1});m=D.addWall(m,{x:x0,y:y1},{x:x0,y:y0});return m;};
+ it('обрубок стены снаружи и висячая стена внутри не мешают',()=>{let m=box(0,0,4000,3000);m=D.addWall(m,{x:0,y:1500},{x:-1500,y:1500});m=D.addWall(m,{x:4000,y:1500},{x:2500,y:1500});
+   const f=D.findFaces(m);expect(f.length).toBe(1);expect(f[0].area/1e6).toBeGreaterThan(10);});
+ it('угол, не доведённый на несколько миллиметров, замыкается',()=>{let m=D.emptyModel();m=D.addWall(m,{x:0,y:0},{x:4000,y:0});m=D.addWall(m,{x:4005,y:3},{x:4000,y:3000});m=D.addWall(m,{x:4000,y:3000},{x:0,y:3000});m=D.addWall(m,{x:0,y:3000},{x:0,y:6});
+   expect(D.findFaces(m).length).toBe(1);});
+});

@@ -120,13 +120,17 @@ function openingEdge(m:DrawingModel,o:DOpening,inner:Pt[]):number{
   inner.forEach((a,i)=>{const b=inner[(i+1)%inner.length];const d=projectOnSegment(c,a,b).d;if(d<bd){bd=d;best=i;}});return best;
 }
 export function findFaces(m:DrawingModel):Face[]{
-  const nodes:Pt[]=[];const nodeId=(p:Pt)=>{let i=nodes.findIndex(n=>dist(n,p)<1);if(i<0){nodes.push(p);i=nodes.length-1;}return i;};
+  // узлы склеиваем с допуском: концы, нарисованные «почти в угол», тоже замыкают контур
+  const TOL=12;const nodes:Pt[]=[];const nodeId=(p:Pt)=>{let i=nodes.findIndex(n=>dist(n,p)<TOL);if(i<0){nodes.push(p);i=nodes.length-1;}return i;};
   m.walls.forEach(w=>{nodeId(w.a);nodeId(w.b);});
   // разбиваем стены в местах Т-примыканий
-  const segs:{a:number;b:number;wall:Wall}[]=[];
+  let segs:{a:number;b:number;wall:Wall}[]=[];
   for(const w of m.walls){const L=wallLength(w);const on:{t:number;n:number}[]=[];
-    nodes.forEach((p,i)=>{const pr=projectOnSegment(p,w.a,w.b);if(pr.d<1&&pr.t*L>1&&pr.t*L<L-1) on.push({t:pr.t,n:i});});
-    on.sort((x,y)=>x.t-y.t);let cur=nodeId(w.a);for(const o of on){segs.push({a:cur,b:o.n,wall:w});cur=o.n;}segs.push({a:cur,b:nodeId(w.b),wall:w});}
+    nodes.forEach((p,i)=>{const pr=projectOnSegment(p,w.a,w.b);if(pr.d<TOL&&pr.t*L>TOL&&pr.t*L<L-TOL) on.push({t:pr.t,n:i});});
+    on.sort((x,y)=>x.t-y.t);let cur=nodeId(w.a);for(const o of on){if(o.n!==cur) segs.push({a:cur,b:o.n,wall:w});cur=o.n;}const e=nodeId(w.b);if(e!==cur) segs.push({a:cur,b:e,wall:w});}
+  // висячие стены и обрубки не образуют помещений: убираем их, чтобы они не ломали контур
+  for(let changed=true;changed;){changed=false;const deg=new Map<number,number>();for(const x of segs){deg.set(x.a,(deg.get(x.a)??0)+1);deg.set(x.b,(deg.get(x.b)??0)+1);}
+    const keep=segs.filter(x=>deg.get(x.a)!>1&&deg.get(x.b)!>1);if(keep.length!==segs.length){segs=keep;changed=true;}}
   const adj=new Map<number,{to:number;seg:number;ang:number}[]>();
   segs.forEach((s,i)=>{const A=nodes[s.a],B=nodes[s.b];
     (adj.get(s.a)??adj.set(s.a,[]).get(s.a)!).push({to:s.b,seg:i,ang:Math.atan2(B.y-A.y,B.x-A.x)});

@@ -85,7 +85,7 @@ export function Plan3D(){
       const n=x.face?x.face.normal.clone().transformDirection(x.object.matrixWorld):null;return{pick:pk,point:x.point.clone(),normal:n};}return null;};
   const planeAt=(sx:number,sy:number,y=0)=>{const rc=ray(sx,sy);const v=new THREE.Vector3();return rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-y),v)?v:null;};
   /** Грань и номер стены помещения под точкой на стене. */
-  const wallSurf=(p:Pt)=>{let best:{face:string;edge:number;d:number}|null=null;for(const f of faces){const n=f.inner.length;for(let i=0;i<n;i++){const d=projectOnSegment(p,f.inner[i],f.inner[(i+1)%n]).d;if(d<80&&(!best||d<best.d)) best={face:f.key,edge:i,d};}}return best;};
+  const wallSurf=(p:Pt,tol=80)=>{let best:{face:string;edge:number;d:number}|null=null;for(const f of faces){const n=f.inner.length;for(let i=0;i<n;i++){const d=projectOnSegment(p,f.inner[i],f.inner[(i+1)%n]).d;if(d<tol&&(!best||d<best.d)) best={face:f.key,edge:i,d};}}return best;};
   // ---- жесты ----
   const onDown=(e:React.PointerEvent)=>{(e.target as Element).setPointerCapture?.(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pointers.current.size===2){const g=gesture.current;if(g?.type==='drag'&&g.moved) live(g.base);const[a,b]=[...pointers.current.values()];gesture.current={type:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y)||1,r0:cam.current.r,mid:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}};return;}
@@ -135,7 +135,7 @@ export function Plan3D(){
     const hit=tool==='works'?pickAt(x,y,pk=>pk.t==='floor'||pk.t==='ceil'||pk.t==='wall'||pk.t==='ground'):pickAt(x,y);const pk=hit?.pick;
     if(tool==='works'){if(!pk||!hit) return;const P=toP(hit.point);
       if(pk.t==='floor'||pk.t==='ceil'){setSurf({face:pk.face!,edge:null,kind:pk.t==='floor'?'floor':'ceil'});openSurf(pk.face!);return;}
-      if(pk.t==='wall'){const ws=wallSurf({x:P.x,y:P.y});if(!ws){toast(t('Это наружная сторона стены. Коснитесь стены изнутри помещения.'),'err');return;}setSurf({face:ws.face,edge:ws.edge,kind:'wall'});openSurf(ws.face);return;}
+      if(pk.t==='wall'){if(!faces.length){toast(t('На плане нет замкнутых помещений. Сомкните стены на чертеже — тогда появятся пол и работы.'),'err');return;}const wl=m.walls.find(w=>w.id===pk.id);const top=!!hit.normal&&hit.normal.y>.7;const ws=wallSurf({x:P.x,y:P.y},(top?(wl?.t??200)/2:0)+80);if(!ws){toast(t(faces.some(f=>pk.id&&f.wallIds.includes(pk.id))?'Это наружная сторона стены. Коснитесь стены изнутри помещения.':'Эта стена не замыкает помещение. Сомкните контур на чертеже.'),'err');return;}setSurf({face:ws.face,edge:ws.edge,kind:'wall'});openSurf(ws.face);return;}
       toast(t('Коснитесь пола, потолка или стены помещения'),'err');return;}
     // выбор
     if(!pk||pk.t==='ground'){setSel(null);setSurf(null);return;}
