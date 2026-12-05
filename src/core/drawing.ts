@@ -1,6 +1,6 @@
 // Модель чертежа: все координаты в миллиметрах. Экранный масштаб в модель не попадает.
 import {furnParts,furnDef,routeDef,P3} from './furniture';
-import {Pt,dist,projectOnSegment,signedArea,offsetPolygon,simplifyPolygon,polygonArea,centroid,normalizePolygon,bbox} from './geometry';
+import {Pt,dist,projectOnSegment,signedArea,offsetPolygon,simplifyPolygon,polygonArea,centroid,normalizePolygon,bbox,pointInPolygon} from './geometry';
 export type Layer='walls'|'openings'|'dims'|'electric'|'plumbing'|'heating'|'finish'|'furniture'|'notes';
 export const LAYERS:{key:Layer;label:string}[]=[{key:'walls',label:'Стены'},{key:'openings',label:'Проёмы'},{key:'dims',label:'Размеры'},{key:'electric',label:'Электрика'},{key:'plumbing',label:'Сантехника'},{key:'heating',label:'Отопление'},{key:'finish',label:'Отделка'},{key:'furniture',label:'Мебель'},{key:'notes',label:'Примечания'}];
 export interface Wall{id:string;a:Pt;b:Pt;t:number;kind:'wall'|'partition'}
@@ -120,14 +120,29 @@ function openingEdge(m:DrawingModel,o:DOpening,inner:Pt[]):number{
   inner.forEach((a,i)=>{const b=inner[(i+1)%inner.length];const d=projectOnSegment(c,a,b).d;if(d<bd){bd=d;best=i;}});return best;
 }
 export function findFaces(m:DrawingModel):Face[]{
-  // узлы склеиваем с допуском: концы, нарисованные «почти в угол», тоже замыкают контур
-  const TOL=12;const nodes:Pt[]=[];const nodeId=(p:Pt)=>{let i=nodes.findIndex(n=>dist(n,p)<TOL);if(i<0){nodes.push(p);i=nodes.length-1;}return i;};
-  m.walls.forEach(w=>{nodeId(w.a);nodeId(w.b);});
-  // разбиваем стены в местах Т-примыканий
+  // Граф стен приводим к плоскому виду: стены режем во всех пересечениях и примыканиях,
+  // недоведённые концы дотягиваем до соседней стены (до толщины стены + 150 мм), перехлёсты отрезаем.
+  const TOL=30;const nodes:Pt[]=[];const nodeId=(p:Pt)=>{let i=nodes.findIndex(n=>dist(n,p)<TOL);if(i<0){nodes.push(p);i=nodes.length-1;}return i;};
+  const W=m.walls.filter(w=>wallLength(w)>=TOL);const L=W.map(wallLength),U=W.map(wallDir);const ext=(i:number,j:number)=>Math.max(W[i].t,W[j].t)/2+150;
+  const cuts:number[][]=W.map((_,i)=>[0,L[i]]);
+  for(let i=0;i<W.length;i++) for(let j=i+1;j<W.length;j++){
+    const a=W[i].a,u=U[i],c=W[j].a,v=U[j];const den=u.x*v.y-u.y*v.x;
+    if(Math.abs(den)<1e-6){ // параллельные: стыкуем концы, лежащие рядом на одной линии
+      for(const p of[W[j].a,W[j].b]){const pr=projectOnSegment(p,W[i].a,W[i].b);if(pr.d<TOL) cuts[i].push(pr.t*L[i]);}
+      for(const p of[W[i].a,W[i].b]){const pr=projectOnSegment(p,W[j].a,W[j].b);if(pr.d<TOL) cuts[j].push(pr.t*L[j]);}continue;}
+    const si=((c.x-a.x)*v.y-(c.y-a.y)*v.x)/den,sj=((c.x-a.x)*u.y-(c.y-a.y)*u.x)/den;const e=ext(i,j);
+    const inI=si>-e&&si<L[i]+e,inJ=sj>-e&&sj<L[j]+e;if(!inI||!inJ) continue;
+    // продлеваем только конец стены, а не середину: точка вне отрезка должна быть у его конца
+    const nearEnd=(s:number,len:number)=>s>=-1&&s<=len+1||s<0&&s>-e||s>len&&s<len+e;
+    if(!nearEnd(si,L[i])||!nearEnd(sj,L[j])) continue;
+    if((si<-1||si>L[i]+1)&&(sj<-1||sj>L[j]+1)&&Math.min(Math.abs(si),Math.abs(si-L[i]))+Math.min(Math.abs(sj),Math.abs(sj-L[j]))>e) continue;
+    cuts[i].push(si);cuts[j].push(sj);}
   let segs:{a:number;b:number;wall:Wall}[]=[];
-  for(const w of m.walls){const L=wallLength(w);const on:{t:number;n:number}[]=[];
-    nodes.forEach((p,i)=>{const pr=projectOnSegment(p,w.a,w.b);if(pr.d<TOL&&pr.t*L>TOL&&pr.t*L<L-TOL) on.push({t:pr.t,n:i});});
-    on.sort((x,y)=>x.t-y.t);let cur=nodeId(w.a);for(const o of on){if(o.n!==cur) segs.push({a:cur,b:o.n,wall:w});cur=o.n;}const e=nodeId(w.b);if(e!==cur) segs.push({a:cur,b:e,wall:w});}
+  W.forEach((w,i)=>{const lo=Math.min(...cuts[i]),hi=Math.max(...cuts[i]);const ss=[...new Set(cuts[i].map(x=>Math.round(x)))].sort((x,y)=>x-y);
+    const P=(s:number)=>({x:w.a.x+U[i].x*s,y:w.a.y+U[i].y*s});let prev=-1;void lo;void hi;
+    for(const s of ss){const n=nodeId(P(s));if(prev>=0&&n!==prev) segs.push({a:prev,b:n,wall:w});prev=n;}});
+  // одинаковые участки (стена поверх стены) считаем один раз
+  {const seen=new Set<string>();segs=segs.filter(x=>{const k=x.a<x.b?`${x.a}-${x.b}`:`${x.b}-${x.a}`;if(seen.has(k)) return false;seen.add(k);return true;});}
   // висячие стены и обрубки не образуют помещений: убираем их, чтобы они не ломали контур
   for(let changed=true;changed;){changed=false;const deg=new Map<number,number>();for(const x of segs){deg.set(x.a,(deg.get(x.a)??0)+1);deg.set(x.b,(deg.get(x.b)??0)+1);}
     const keep=segs.filter(x=>deg.get(x.a)!>1&&deg.get(x.b)!>1);if(keep.length!==segs.length){segs=keep;changed=true;}}
@@ -309,4 +324,39 @@ export function innerLength(w:Wall,faces:Face[]):number|null{
   const c={x:(w.a.x+w.b.x)/2,y:(w.a.y+w.b.y)/2},u=wallDir(w);let best:number|null=null,bd=Infinity;
   for(const f of faces){if(!f.wallIds.includes(w.id)) continue;const n=f.inner.length;for(let i=0;i<n;i++){const a=f.inner[i],b=f.inner[(i+1)%n],L=dist(a,b);if(L<1) continue;const cr=Math.abs((b.x-a.x)*u.y-(b.y-a.y)*u.x)/L;if(cr>1e-3) continue;const d=projectOnSegment(c,a,b).d;if(d<bd){bd=d;best=L;}}}
   return best;
+}
+
+/** Стена без наложения: участки, уже занятые соосной стеной, не дублируются. */
+export function addWallSmart(m:DrawingModel,a:Pt,b:Pt,t?:number):DrawingModel{
+  const L=dist(a,b);if(L<1) return m;const u={x:(b.x-a.x)/L,y:(b.y-a.y)/L};const cov:[number,number][]=[];
+  for(const w of m.walls){const d1=Math.abs((w.a.x-a.x)*u.y-(w.a.y-a.y)*u.x),d2=Math.abs((w.b.x-a.x)*u.y-(w.b.y-a.y)*u.x);if(d1>5||d2>5) continue;
+    const s1=(w.a.x-a.x)*u.x+(w.a.y-a.y)*u.y,s2=(w.b.x-a.x)*u.x+(w.b.y-a.y)*u.y;cov.push([Math.max(0,Math.min(s1,s2)),Math.min(L,Math.max(s1,s2))]);}
+  cov.sort((x,y)=>x[0]-y[0]);let cur=0;let out=m;
+  for(const[c0,c1] of cov){if(c1<=c0) continue;if(c0-cur>20) out=addWall(out,{x:a.x+u.x*cur,y:a.y+u.y*cur},{x:a.x+u.x*c0,y:a.y+u.y*c0},t);cur=Math.max(cur,c1);}
+  if(L-cur>20) out=addWall(out,{x:a.x+u.x*cur,y:a.y+u.y*cur},b,t);return out;
+}
+export interface RoomRect{w:number;h:number;t:number;inner:boolean;anchor:Pt|null;dir:{x:1|-1;y:1|-1}}
+/** Габарит по осям стен для комнаты с размерами «в чистоте» или по осям. */
+export const roomRectSize=(r:RoomRect)=>({cw:r.w+(r.inner?r.t:0),ch:r.h+(r.inner?r.t:0)});
+/** Куда пристроить комнату от угла: в четверть, где меньше всего занято существующими помещениями. */
+export function bestDir(m:DrawingModel,anchor:Pt,cw:number,ch:number):{x:1|-1;y:1|-1}{
+  const faces=findFaces(m);let best:{x:1|-1;y:1|-1}={x:1,y:-1},bs=Infinity;
+  for(const dx of[1,-1] as const) for(const dy of[-1,1] as const){let sc=0;const c={x:anchor.x+dx*cw/2,y:anchor.y+dy*ch/2};
+    for(const f of faces){if(pointInPolygon(c,f.center)) sc+=1e9;const b=bbox(f.center);const ox=Math.max(0,Math.min(b.maxX,Math.max(anchor.x,anchor.x+dx*cw))-Math.max(b.minX,Math.min(anchor.x,anchor.x+dx*cw)));const oy=Math.max(0,Math.min(b.maxY,Math.max(anchor.y,anchor.y+dy*ch))-Math.max(b.minY,Math.min(anchor.y,anchor.y+dy*ch)));sc+=ox*oy;}
+    for(const w of m.walls){const mid={x:(w.a.x+w.b.x)/2,y:(w.a.y+w.b.y)/2};if(Math.abs(mid.x-c.x)<cw/2-10&&Math.abs(mid.y-c.y)<ch/2-10) sc+=1e6;}
+    if(sc<bs){bs=sc;best={x:dx,y:dy};}}
+  return best;
+}
+/** Прямоугольная комната по размерам: свободно справа от плана или от выбранного угла. Возвращает модель и центр комнаты. */
+export function addRoomRect(m:DrawingModel,r:RoomRect):{model:DrawingModel;center:Pt;corners:Pt[]}{
+  const{cw,ch}=roomRectSize(r);let o:Pt;let dir=r.dir;
+  if(r.anchor) o=r.anchor;else{const b=modelBounds(m);o=b?{x:Math.round((b.maxX+1500)/10)*10,y:b.maxY}:{x:0,y:ch};dir={x:1,y:-1};}
+  const c=[o,{x:o.x+dir.x*cw,y:o.y},{x:o.x+dir.x*cw,y:o.y+dir.y*ch},{x:o.x,y:o.y+dir.y*ch}].map(RP);
+  let n=m;for(let i=0;i<4;i++) n=addWallSmart(n,c[i],c[(i+1)%4],r.t);
+  return{model:n,center:{x:o.x+dir.x*cw/2,y:o.y+dir.y*ch/2},corners:c};
+}
+/** Угол стен рядом с точкой: концы стен и пересечения. */
+export function nearestCorner(m:DrawingModel,q:Pt,tol:number):Pt|null{
+  let best:Pt|null=null,bd=tol;for(const w of m.walls) for(const p of[w.a,w.b]){const d=dist(p,q);if(d<bd){bd=d;best=p;}}
+  for(const f of findFaces(m)) for(const p of f.center){const d=dist(p,q);if(d<bd){bd=d;best=RP(p);}}return best;
 }

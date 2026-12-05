@@ -43,3 +43,17 @@ describe('Поиск помещений на плане',()=>{
  it('угол, не доведённый на несколько миллиметров, замыкается',()=>{let m=D.emptyModel();m=D.addWall(m,{x:0,y:0},{x:4000,y:0});m=D.addWall(m,{x:4005,y:3},{x:4000,y:3000});m=D.addWall(m,{x:4000,y:3000},{x:0,y:3000});m=D.addWall(m,{x:0,y:3000},{x:0,y:6});
    expect(D.findFaces(m).length).toBe(1);});
 });
+describe('Помещения при неточном рисовании',()=>{
+ const mk=(ws:[number,number,number,number][])=>{let m=D.emptyModel();for(const[a,b,c,d] of ws) m=D.addWall(m,{x:a,y:b},{x:c,y:d});return m;};
+ it('углы с зазором 100 мм и перехлёстом 150 мм',()=>{const f=D.findFaces(mk([[0,0,4100,0],[4000,-150,4000,3000],[4000,3000,-100,3000],[0,3100,0,100]]));expect(f.length).toBe(1);expect(f[0].area/1e6).toBeCloseTo(3.88*2.88,1);});
+ it('стены крест-накрест и Т без узла делят на помещения',()=>{const f=D.findFaces(mk([[0,0,8000,0],[8000,0,8000,4000],[8000,4000,0,4000],[0,4000,0,0],[4000,-300,4000,4300],[0,2000,3950,2000]]));expect(f.length).toBe(3);});
+ it('далёкие стены не склеиваются',()=>{const f=D.findFaces(mk([[0,0,4000,0],[4000,0,4000,3000],[4000,3000,0,3000],[0,3000,0,900]]));expect(f.length).toBe(0);});
+});
+describe('Комната по размерам',()=>{
+ it('квадрат в чистоте и пристройка от угла с общей стеной',()=>{let m=D.emptyModel();const t=m.defaultThickness;
+   let r=D.addRoomRect(m,{w:4000,h:3000,t,inner:true,anchor:null,dir:{x:1,y:-1}});m=r.model;let f=D.findFaces(m);expect(f.length).toBe(1);expect(f[0].area).toBeCloseTo(12e6,-3);
+   const corner=D.nearestCorner(m,{x:r.corners[1].x+50,y:r.corners[1].y+40},300)!;expect(corner).toEqual(r.corners[1]);
+   const{cw,ch}=D.roomRectSize({w:2000,h:2500,t,inner:true,anchor:null,dir:{x:1,y:1}});const dir=D.bestDir(m,corner,cw,ch);expect(dir.x).toBe(1);
+   const n=D.addRoomRect(m,{w:2000,h:2500,t,inner:true,anchor:corner,dir});f=D.findFaces(n.model);expect(f.length).toBe(2);
+   expect(f.map(x=>Math.round(x.area/1e4)/100).sort()).toEqual([12,5].sort());expect(n.model.walls.length-m.walls.length).toBeLessThanOrEqual(3);});
+});
